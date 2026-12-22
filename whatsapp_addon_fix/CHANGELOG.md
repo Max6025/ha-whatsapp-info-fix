@@ -1,5 +1,12 @@
 # Änderungen
 
+## 3.5.1-info6
+
+- Beiträge in WhatsApp-Kanäle: Als Ziel dient der Kanal-Link oder die
+  Kanal-ID (`…@newsletter`). Möglich sind Text, Bild, Video, Audio, Sticker und
+  `infobild`.
+- `status_id` und `status_loeschen` gelten auch für Kanäle, dort 30 Tage lang.
+
 ## 3.5.1-info5
 
 - Status-Beiträge über `status@broadcast`: Empfänger stehen in

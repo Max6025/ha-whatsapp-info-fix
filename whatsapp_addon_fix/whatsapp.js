@@ -23,6 +23,7 @@ const { ContactSnapshotError, fetchContactSnapshot, SNAPSHOT_TIMEOUT_MS } = requ
 const { MessageDedupe } = require("./message-dedupe");
 const { MessageRetryCache } = require("./message-retry-cache");
 const { StatusStore, renderInfobild, statusId } = require("./infobild");
+const { deleteFromChannel, isChannelTarget, resolveChannel, sendToChannel } = require("./kanal");
 const { attachOfflineSyncMonitor } = require("./offline-sync");
 const { PollStore } = require("./poll-store");
 const {
@@ -1336,6 +1337,7 @@ class WhatsappClient extends EventEmitter {
 
   sendMessage = async (recipient, message, options) => {
     this.#assertConnected();
+    if (isChannelTarget(recipient)) return this.#sendChannel(recipient, message);
     const phoneJid = normalizeRecipientJid(recipient);
     const isBareNumber = !isDirectJid(
       requireString(recipient, "recipient", { maxLength: 128 })
@@ -1378,9 +1380,33 @@ class WhatsappClient extends EventEmitter {
   };
 
   #statusStore = new StatusStore();
+  #channels = new Map();
+
+  /** Post to a channel, or delete posts there by their IDs. */
+  #sendChannel = (target, message) =>
+    this.#runUpstream("channel send", async () => {
+      const socket = this.#conn;
+      try {
+        const jid = await resolveChannel(socket, target, this.#channels);
+        if (message?.status_loeschen !== undefined) {
+          return await this.#deleteStatus(jid, message.status_loeschen);
+        }
+        const { status_id: rawId, ...rest } = message;
+        const ownId = rawId === undefined ? undefined : statusId(rawId);
+        const content = rest.infobild === undefined ? rest : await renderInfobild(rest);
+        const result = await sendToChannel(socket, this.#baileys, jid, content);
+        void this.#rememberStatus(socket, jid, ownId || result.key.id, result.key);
+        return result;
+      } catch (error) {
+        if (!(error instanceof RequestValidationError)) {
+          console.warn(`[Info-Fix] Kanal fehlgeschlagen: ${describeSendError(error)}`);
+        }
+        throw error;
+      }
+    });
 
   #revokeStatus = (socket, jid, { key, statusJidList }) =>
-    socket.sendMessage(
+    jid.endsWith("@newsletter") ? deleteFromChannel(socket, jid, key) : socket.sendMessage(
       jid,
       { delete: key },
       statusJidList ? { broadcast: true, statusJidList } : undefined

@@ -136,6 +136,28 @@ data:
 Das Add-on merkt sich die IDs 24 Stunden, so lange wie WhatsApp den Status
 zeigt. Es löscht nur Beiträge, die es selbst gesendet hat.
 
+## Kanäle
+
+```yaml
+action: whatsapp.send_message
+data:
+  clientId: default
+  to: https://whatsapp.com/channel/DEIN-KANAL
+  message:
+    active_choice: Custom YAML
+    Custom YAML:
+      status_id: "7777777777"
+      text: Hallo Kanal
+```
+
+Das verbundene Konto muss Inhaber oder Admin des Kanals sein. Statt `text` geht
+auch `image`, `video`, `audio`, `sticker` oder `infobild`. `options` ist hier
+nicht nötig. Beiträge mit derselben `status_id` ersetzen einander, gelöscht wird
+mit `status_loeschen` wie beim Status. Das Add-on merkt sich die IDs 30 Tage.
+
+Kanäle sind öffentlich. Keine Adressen, Standorte oder Hinweise auf
+Abwesenheit posten.
+
 ## Zurück zum Original
 
 1. Den Info-Fix **stoppen** und dort **Beim Booten starten** und **Watchdog**

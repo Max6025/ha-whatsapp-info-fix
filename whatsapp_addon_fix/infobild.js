@@ -198,7 +198,8 @@ class StatusStore {
   read() {
     try {
       const saved = JSON.parse(fs.readFileSync(this.file, "utf8"));
-      return Object.fromEntries(Object.entries(saved).filter(([, { time }]) => Date.now() - time < DAY_MS));
+      return Object.fromEntries(Object.entries(saved).filter(
+        ([name, { time }]) => Date.now() - time < (name.includes("@newsletter|") ? 30 : 1) * DAY_MS));
     } catch { return {}; }
   }
   write(entries) { fs.writeFileSync(this.file, JSON.stringify(entries), { mode: 0o600 }); }
