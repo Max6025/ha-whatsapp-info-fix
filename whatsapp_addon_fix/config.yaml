@@ -1,5 +1,5 @@
 name: WhatsApp Info-Fix
-version: 3.5.1-info1
+version: 3.5.1-info2
 slug: whatsapp_addon_fix
 description: WhatsApp-Add-on von moryoav mit repariertem Info-Text im Profil
 url: https://github.com/Max6025/ha-whatsapp-info-fix
@@ -25,6 +25,7 @@ options:
   clients:
     - default
   log_level: info
+  info_dauer: 24h
   inbox_clients: []
   voice_calls:
     calling_account: ''
@@ -44,6 +45,7 @@ schema:
   clients:
     - str
   log_level: list(info|debug)
+  info_dauer: list(1h|8h|24h|48h|7d|unbegrenzt)
   inbox_clients:
     - str
   voice_calls:

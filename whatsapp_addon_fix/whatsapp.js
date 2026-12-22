@@ -190,6 +190,27 @@ const normalizeRecipientJid = (value) => {
   throw new RequestValidationError("The WhatsApp recipient is invalid.");
 };
 
+// Validity of the profile info. The app shows it as an expiring note.
+const INFO_DURATIONS = {
+  "1h": 3600,
+  "8h": 28800,
+  "24h": 86400,
+  "48h": 172800,
+  "7d": 604800,
+  unbegrenzt: -1,
+};
+
+const readInfoDuration = (file = "/data/options.json") => {
+  let label;
+  try {
+    label = JSON.parse(require("node:fs").readFileSync(file, "utf8")).info_dauer;
+  } catch {
+    // Without readable options the default applies.
+  }
+  if (!Object.hasOwn(INFO_DURATIONS, label)) label = "24h";
+  return { label, seconds: INFO_DURATIONS[label] };
+};
+
 const isDirectJid = (value) =>
   DIRECT_JID_PATTERNS.some((pattern) => pattern.test(value));
 
@@ -1325,6 +1346,7 @@ class WhatsappClient extends EventEmitter {
   updateProfileStatus = async (status) => {
     this.#assertConnected();
     const socket = this.#conn;
+    const { label, seconds } = readInfoDuration();
     await this.#runUpstream("profile status update", async () => {
       // WhatsApp ignores the legacy "status" request since the About redesign.
       const response = await socket.query({
@@ -1341,7 +1363,7 @@ class WhatsappClient extends EventEmitter {
             attrs: { query_id: "9152604461510864" },
             content: Buffer.from(
               JSON.stringify({
-                variables: { input: { text: status, ephemeral_duration_sec: -1 } },
+                variables: { input: { text: status, ephemeral_duration_sec: seconds } },
               }),
               "utf-8"
             ),
@@ -1364,6 +1386,9 @@ class WhatsappClient extends EventEmitter {
         });
       }
     });
+    console.log(
+      `[Info-Fix] WhatsApp meldet SUCCESS. Dauer: ${label}, Zeichen: ${[...status].length}`
+    );
   };
 }
 

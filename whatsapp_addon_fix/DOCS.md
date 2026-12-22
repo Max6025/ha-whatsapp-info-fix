@@ -39,9 +39,21 @@ data:
   status: Bin gerade unterwegs
 ```
 
-Der Text erscheint im Profil unter **Info**. Es ist kein Status-Beitrag, der
-nach 24 Stunden verschwindet. Lehnt WhatsApp den Text ab, schlägt die Aktion
-fehl, und der Fehlercode steht im Protokoll des Add-ons.
+Der Text erscheint im Profil unter **Info**, nicht als Status-Beitrag. Er darf
+höchstens 50 Zeichen lang sein und läuft nach der eingestellten Dauer ab.
+
+Die Dauer legt die Option `info_dauer` unter **Konfiguration** fest. Möglich
+sind `1h`, `8h`, `24h` (Standard), `48h`, `7d` und `unbegrenzt`. Eine Änderung
+gilt für den nächsten Info-Text nach einem Neustart des Add-ons.
+
+Hat WhatsApp den Text angenommen, steht im Protokoll des Add-ons zum Beispiel:
+
+```text
+[Info-Fix] WhatsApp meldet SUCCESS. Dauer: 24h, Zeichen: 20
+```
+
+Der Text selbst wird nicht protokolliert. Lehnt WhatsApp ihn ab, schlägt die
+Aktion fehl, und der Fehlercode steht im Protokoll.
 
 ## Zurück zum Original
 

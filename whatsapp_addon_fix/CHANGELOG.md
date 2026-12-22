@@ -1,5 +1,12 @@
 # Änderungen
 
+## 3.5.1-info2
+
+- Neue Option `info_dauer`: legt fest, wie lange der Info-Text gilt. Standard
+  ist `24h`, danach läuft er ab. Bisher wurde er ohne Ablauf gesetzt.
+- Nach jeder erfolgreichen Änderung steht eine Zeile mit Dauer und Zeichenzahl
+  im Protokoll des Add-ons.
+
 ## 3.5.1-info1
 
 Grundlage: Add-on „WhatsApp“ 3.5.1 von
