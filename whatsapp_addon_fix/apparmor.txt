@@ -1,0 +1,74 @@
+#include <tunables/global>
+
+profile whatsapp_addon_fix flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  # The trusted Home Assistant base-image bootstrap uses S6 Overlay and Bashio.
+  file,
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+  signal (send) set=(kill,term,int,hup,cont),
+
+  # Trusted S6 overlay and shell bootstrap.
+  /init rix,
+  /bin/** ix,
+  /usr/bin/** ix,
+  /usr/local/bin/** ix,
+  /sbin/** ix,
+  /usr/sbin/** ix,
+  /run/{s6,s6-rc*,service}/** ix,
+  /package/** ix,
+  /command/** ix,
+  /etc/services.d/** rwix,
+  /etc/cont-init.d/** rwix,
+  /etc/cont-finish.d/** rwix,
+  /run/{,**} rwk,
+  /dev/tty rw,
+
+  # Bashio, runtime state, and temporary files.
+  /usr/lib/bashio/** ix,
+  /tmp/{,**} rwk,
+  /data/{,**} rwk,
+  /healthcheck.sh rix,
+  /run.sh rix,
+
+  # Constrain the long-lived, network-facing application.
+  /usr/bin/node cx -> node,
+
+  profile node flags=(attach_disconnected,mediate_deleted) {
+    #include <abstractions/base>
+    #include <abstractions/nameservice>
+    #include <abstractions/ssl_certs>
+
+    network inet stream,
+    network inet6 stream,
+    network inet dgram,
+    network inet6 dgram,
+    signal (receive) peer=whatsapp_addon_fix,
+    signal (receive) peer=*_whatsapp_addon_fix,
+
+    # Runtime code and container metadata are read-only. Native modules may be
+    # memory-mapped. Writes are limited to session data, temporary files, and
+    # this add-on's generated attachments in the shared media directory.
+    /** r,
+    /usr/bin/node mr,
+    /usr/bin/python3* mrix,
+    /opt/voice/bin/python* mrix,
+    /usr/local/bin/whatsapp-call-worker rix,
+    /usr/local/bin/whatsapp-call-worker mr,
+    /opt/voice/{,**} mr,
+    /usr/lib/{,**} mr,
+    /lib/{,**} mr,
+    /app/base/node_modules/{,**} mr,
+    signal (send, receive) peer=whatsapp_addon_fix//node,
+    signal (send, receive) peer=*_whatsapp_addon_fix//node,
+    /node_modules/{,**} mr,
+    /tmp/{,**} rwk,
+    /data/{,**} rwk,
+    /data/.api-token l,
+    /data/.api-token.*.tmp l,
+    /media/whatsapp/{,**} rwk,
+  }
+}

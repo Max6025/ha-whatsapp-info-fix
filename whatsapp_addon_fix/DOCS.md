@@ -1,0 +1,72 @@
+# WhatsApp Info-Fix
+
+Angepasste Fassung des Add-ons **WhatsApp 3.5.1** von
+[moryoav](https://github.com/moryoav/ha-addons). `whatsapp.set_status` setzt
+hier den Info-Text im Profil über die neue WhatsApp-Abfrage. Alles andere
+verhält sich wie im Original.
+
+## Umstieg vom Original
+
+Original und Info-Fix dürfen **nie gleichzeitig laufen**. Beide melden sich bei
+derselben Integration an und nutzen denselben Medienordner.
+
+1. Im Original unter **Konfiguration** die Einstellungen notieren.
+2. Das Original **stoppen** und dort **Beim Booten starten** und **Watchdog**
+   ausschalten. Nicht deinstallieren, sonst ist die alte Kopplung weg.
+3. Im Info-Fix unter **Konfiguration** dieselben Einstellungen eintragen. Die
+   Namen unter `clients` müssen gleich bleiben, damit vorhandene Automationen
+   weiterlaufen. Standard:
+
+   ```yaml
+   clients:
+     - default
+   ```
+
+4. Den Info-Fix starten. **Beim Booten starten** und bei Bedarf **Watchdog**
+   einschalten.
+5. **Benutzeroberfläche öffnen**, das Konto wählen und unter **Connection** neu
+   koppeln: auf dem Handy in WhatsApp **Verknüpfte Geräte > Gerät hinzufügen**
+   und den QR-Code scannen. Die Kopplung des Originals wird nicht übernommen.
+6. Die Integration „WhatsApp“ übernimmt das neue Add-on normalerweise von
+   selbst. Schlagen Aktionen danach fehl, Home Assistant einmal neu starten.
+
+## Info-Text setzen
+
+```yaml
+action: whatsapp.set_status
+data:
+  clientId: default
+  status: Bin gerade unterwegs
+```
+
+Der Text erscheint im Profil unter **Info**. Es ist kein Status-Beitrag, der
+nach 24 Stunden verschwindet. Lehnt WhatsApp den Text ab, schlägt die Aktion
+fehl, und der Fehlercode steht im Protokoll des Add-ons.
+
+## Zurück zum Original
+
+1. Den Info-Fix **stoppen** und dort **Beim Booten starten** und **Watchdog**
+   ausschalten.
+2. Das Original starten und beide Schalter dort wieder einschalten.
+3. Schlagen Aktionen fehl, Home Assistant einmal neu starten. So übernimmt die
+   Integration wieder die Zugangsdaten des Originals.
+4. Hat WhatsApp die alte Verknüpfung inzwischen getrennt, das Original neu
+   koppeln.
+5. Auf dem Handy unter **Verknüpfte Geräte** die nicht mehr benötigte
+   Verknüpfung entfernen.
+
+## Aktualisierungen
+
+Diese Fassung bleibt auf dem Stand 3.5.1 und übernimmt neue Versionen des
+Originals nicht automatisch. Behebt das Original den Fehler selbst, ist der
+Rückweg die bessere Wahl.
+
+## Weitere Einstellungen
+
+Sprachanrufe, Medien, Posteingang und alle übrigen Optionen beschreibt die
+[Dokumentation des Originals](https://github.com/moryoav/ha-addons/blob/v3.5.1/whatsapp_addon/DOCS.md).
+
+## Lizenz
+
+Apache License 2.0, siehe
+[LICENSE](https://github.com/Max6025/ha-whatsapp-info-fix/blob/main/whatsapp_addon_fix/LICENSE).
