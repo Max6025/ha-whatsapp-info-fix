@@ -55,6 +55,22 @@ Hat WhatsApp den Text angenommen, steht im Protokoll des Add-ons zum Beispiel:
 Der Text selbst wird nicht protokolliert. Lehnt WhatsApp ihn ab, schlägt die
 Aktion fehl, und der Fehlercode steht im Protokoll.
 
+## Nachrichten senden
+
+Telefonnummern wandelt das Add-on beim Senden automatisch in die `@lid` um, die
+interne Kennung des Kontakts. Automatisierungen bleiben unverändert und senden
+weiter an die Telefonnummer. Das Ergebnis merkt sich das Add-on 24 Stunden.
+
+Schlägt das Senden fehl, steht der Grund im Protokoll, Telefonnummern werden
+dabei ausgeblendet:
+
+```text
+[Info-Fix] Senden fehlgeschlagen: <Grund> (Code: <Code>)
+```
+
+Der Online-Status (`whatsapp.send_presence_update`) funktioniert auch, wenn der
+Profilname nach dem Koppeln noch nicht bekannt ist.
+
 ## Zurück zum Original
 
 1. Den Info-Fix **stoppen** und dort **Beim Booten starten** und **Watchdog**

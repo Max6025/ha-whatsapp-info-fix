@@ -1,5 +1,14 @@
 # Änderungen
 
+## 3.5.1-info3
+
+- Telefonnummern werden beim Senden automatisch in die `@lid` umgewandelt.
+  Automatisierungen bleiben unverändert.
+- Der Online-Status lässt sich auch setzen, wenn der Profilname noch nicht
+  bekannt ist.
+- Sendefehler stehen mit Grund im Protokoll
+  (`[Info-Fix] Senden fehlgeschlagen`).
+
 ## 3.5.1-info2
 
 - Neue Option `info_dauer`: legt fest, wie lange der Info-Text gilt. Standard

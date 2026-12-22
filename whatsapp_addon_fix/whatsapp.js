@@ -211,6 +211,15 @@ const readInfoDuration = (file = "/data/options.json") => {
   return { label, seconds: INFO_DURATIONS[label] };
 };
 
+// Remember phone-number lookups so repeated sends need no new query.
+const LID_CACHE_MS = 24 * 60 * 60 * 1000;
+const LID_CACHE_MAX = 500;
+
+// Log why a send failed, without phone numbers or other long identifiers.
+const describeSendError = (error) =>
+  `${String(error?.message || "unbekannt").replace(/\d{5,}/g, "***").slice(0, 200)}` +
+  ` (Code: ${error?.data ?? error?.output?.statusCode ?? "-"})`;
+
 const isDirectJid = (value) =>
   DIRECT_JID_PATTERNS.some((pattern) => pattern.test(value));
 
@@ -1098,6 +1107,35 @@ class WhatsappClient extends EventEmitter {
     }
   };
 
+  #lidCache = new Map();
+
+  /** Return the LID target for a phone JID. Other targets stay unchanged. */
+  #resolveSendJid = async (jid, required) => {
+    if (!USER_JID_PATTERN.test(jid)) return jid;
+    const me = this.#conn.authState?.creds?.me;
+    if (me?.id && me.id.split(/[:@]/)[0] === jid.split("@")[0]) return jid;
+
+    const cached = this.#lidCache.get(jid);
+    if (cached && cached.expires > Date.now()) return cached.lid;
+
+    let result;
+    try {
+      result = await this.#lookupNumber(jid);
+    } catch (error) {
+      if (required || error instanceof WhatsappDisconnectedError) throw error;
+      return jid;
+    }
+    if (!result.exists && required) throw new WhatsappNumberNotFoundError();
+    if (!result.lid) return jid;
+
+    this.#lidCache.delete(jid);
+    this.#lidCache.set(jid, { lid: result.lid, expires: Date.now() + LID_CACHE_MS });
+    if (this.#lidCache.size > LID_CACHE_MAX) {
+      this.#lidCache.delete(this.#lidCache.keys().next().value);
+    }
+    return result.lid;
+  };
+
   #lookupNumber = async (jid) => {
     const results = await this.#runUpstream("number check", () =>
       this.#conn.onWhatsApp(jid)
@@ -1267,17 +1305,23 @@ class WhatsappClient extends EventEmitter {
 
   sendMessage = async (recipient, message, options) => {
     this.#assertConnected();
-    const jid = normalizeRecipientJid(recipient);
-
-    if (!isDirectJid(requireString(recipient, "recipient", { maxLength: 128 }))) {
-      const result = await this.#lookupNumber(jid);
-      if (!result.exists) throw new WhatsappNumberNotFoundError();
-    }
+    const phoneJid = normalizeRecipientJid(recipient);
+    const isBareNumber = !isDirectJid(
+      requireString(recipient, "recipient", { maxLength: 128 })
+    );
+    const jid = await this.#resolveSendJid(phoneJid, isBareNumber);
 
     const socket = this.#conn;
     const retryCache = this.#retryCache;
     return this.#runUpstream("message send", async () => {
-      const result = await socket.sendMessage(jid, message, options);
+      let result;
+      try {
+        result = await socket.sendMessage(jid, message, options);
+      } catch (error) {
+        this.#lidCache.delete(phoneJid);
+        console.warn(`[Info-Fix] Senden fehlgeschlagen: ${describeSendError(error)}`);
+        throw error;
+      }
       // Also handle sends without an upsert echo. Never repopulate a stopped client.
       if (this.#conn === socket && this.#retryCache === retryCache) {
         this.#cacheRetryMessage(result);
@@ -1302,9 +1346,15 @@ class WhatsappClient extends EventEmitter {
         ? undefined
         : normalizeRecipientJid(recipient);
 
-    await this.#runUpstream("presence update", () =>
-      this.#conn.sendPresenceUpdate(type, jid)
-    );
+    const socket = this.#conn;
+    const me = socket.authState?.creds?.me;
+    await this.#runUpstream("presence update", () => {
+      // Baileys 6 silently skips this until the profile name has synced.
+      if ((type === "available" || type === "unavailable") && me && !me.name) {
+        return socket.sendNode({ tag: "presence", attrs: { type } });
+      }
+      return socket.sendPresenceUpdate(type, jid);
+    });
   };
 
   presenceSubscribe = async (recipient) => {
