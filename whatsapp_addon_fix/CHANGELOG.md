@@ -1,5 +1,14 @@
 # Änderungen
 
+## 3.5.1-info5
+
+- Status-Beiträge über `status@broadcast`: Empfänger stehen in
+  `options.statusJidList`, das eigene Konto wird ergänzt.
+- `infobild` erzeugt Bilder mit Titel, Text, farbigen Emojis, Messwerten und auf
+  Wunsch einem eigenen Hintergrundbild.
+- `status_id` gibt einem Beitrag eine eigene ID. Ein neuer Beitrag mit derselben
+  ID ersetzt den alten, `status_loeschen` löscht ihn gezielt.
+
 ## 3.5.1-info3
 
 - Telefonnummern werden beim Senden automatisch in die `@lid` umgewandelt.

@@ -22,6 +22,7 @@ const { ChatArchiveStore } = require("./chat-archive-store");
 const { ContactSnapshotError, fetchContactSnapshot, SNAPSHOT_TIMEOUT_MS } = require("./contact-snapshot");
 const { MessageDedupe } = require("./message-dedupe");
 const { MessageRetryCache } = require("./message-retry-cache");
+const { StatusStore, renderInfobild, statusId } = require("./infobild");
 const { attachOfflineSyncMonitor } = require("./offline-sync");
 const { PollStore } = require("./poll-store");
 const {
@@ -1136,6 +1137,36 @@ class WhatsappClient extends EventEmitter {
     return result.lid;
   };
 
+  /** Address a status story to the LIDs of its audience and to the own account. */
+  #statusOptions = async (options) => {
+    const audience = options?.statusJidList;
+    if (!Array.isArray(audience) || !audience.length || audience.length > 200) {
+      throw new RequestValidationError(
+        "options.statusJidList must list 1 to 200 recipients for a status."
+      );
+    }
+    const me = this.#conn.authState?.creds?.me;
+    if (!me?.lid) throw new WhatsappProtocolError();
+    const ownLid = `${me.lid.split(/[:@]/)[0]}@lid`;
+    const ownNumber = me.id.split(/[:@]/)[0];
+
+    const targets = new Set();
+    let skipped = 0;
+    for (const entry of audience) {
+      const jid = normalizeRecipientJid(String(entry));
+      if (jid === ownLid || jid === `${ownNumber}@s.whatsapp.net`) continue;
+      const target = await this.#resolveSendJid(jid, false);
+      if (LID_JID_PATTERN.test(target)) targets.add(target);
+      else skipped += 1;
+    }
+    console.log(
+      `[Info-Fix] Status: ${targets.size} Empfänger, ${skipped} ohne Kennung übersprungen`
+    );
+    if (!targets.size && skipped) throw new WhatsappNumberNotFoundError();
+    // The own account must be included, or the story is missing from "My status".
+    return { ...options, broadcast: true, statusJidList: [...targets, ownLid] };
+  };
+
   #lookupNumber = async (jid) => {
     const results = await this.#runUpstream("number check", () =>
       this.#conn.onWhatsApp(jid)
@@ -1310,6 +1341,17 @@ class WhatsappClient extends EventEmitter {
       requireString(recipient, "recipient", { maxLength: 128 })
     );
     const jid = await this.#resolveSendJid(phoneJid, isBareNumber);
+    if (message?.status_loeschen !== undefined) {
+      return this.#deleteStatus(jid, message.status_loeschen);
+    }
+    if (jid === "status@broadcast") options = await this.#statusOptions(options);
+    let ownId;
+    if (message?.status_id !== undefined) {
+      const { status_id: id, ...rest } = message;
+      ownId = statusId(id);
+      message = rest;
+    }
+    if (message?.infobild !== undefined) message = await renderInfobild(message);
 
     const socket = this.#conn;
     const retryCache = this.#retryCache;
@@ -1327,9 +1369,53 @@ class WhatsappClient extends EventEmitter {
         this.#cacheRetryMessage(result);
         this.#rememberPoll(result);
       }
+      if (ownId || (jid === "status@broadcast" && !message?.delete)) {
+        void this.#rememberStatus(socket, jid, ownId || result?.key?.id, result?.key, options);
+      }
       stripMessageContext(result?.message);
       return result;
     });
+  };
+
+  #statusStore = new StatusStore();
+
+  #revokeStatus = (socket, jid, { key, statusJidList }) =>
+    socket.sendMessage(
+      jid,
+      { delete: key },
+      statusJidList ? { broadcast: true, statusJidList } : undefined
+    );
+
+  /** Save a post under its ID and delete the post that it replaces. */
+  #rememberStatus = async (socket, jid, id, key, options) => {
+    if (!id || !key) return;
+    try {
+      const previous = this.#statusStore.get(jid, id);
+      this.#statusStore.set(jid, id, { key, statusJidList: options?.statusJidList });
+      if (!previous) return;
+      await this.#revokeStatus(socket, jid, previous);
+      console.log(`[Info-Fix] Status ${id} ersetzt.`);
+    } catch (error) {
+      console.warn(`[Info-Fix] Voriger Status nicht gelöscht: ${describeSendError(error)}`);
+    }
+  };
+
+  /** Delete posts by their own IDs, or every remembered post with "alle". */
+  #deleteStatus = async (jid, target) => {
+    const ids = String(target) === "alle"
+      ? this.#statusStore.ids(jid)
+      : (Array.isArray(target) ? target : [target]).map(statusId);
+    const socket = this.#conn;
+    const deleted = [];
+    for (const id of ids) {
+      const entry = this.#statusStore.get(jid, id);
+      if (!entry) continue;
+      await this.#runUpstream("status delete", () => this.#revokeStatus(socket, jid, entry));
+      this.#statusStore.remove(jid, id);
+      deleted.push(id);
+    }
+    console.log(`[Info-Fix] Status gelöscht: ${deleted.length} von ${ids.length}`);
+    return { status_geloescht: deleted };
   };
 
   waitForMessage(from, callback) {

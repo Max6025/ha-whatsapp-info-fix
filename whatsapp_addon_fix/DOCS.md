@@ -71,6 +71,71 @@ dabei ausgeblendet:
 Der Online-Status (`whatsapp.send_presence_update`) funktioniert auch, wenn der
 Profilname nach dem Koppeln noch nicht bekannt ist.
 
+## Status mit Bild und eigener ID
+
+```yaml
+action: whatsapp.send_message
+data:
+  clientId: default
+  to: status@broadcast
+  message:
+    active_choice: Custom YAML
+    Custom YAML:
+      status_id: "5555555555"
+      caption: Aktuelle Werte
+      infobild:
+        titel: Hütte
+        emoji: 🏔️
+        untertitel: Heute, 20:00 Uhr
+        zeilen:
+          - name: Draußen
+            emoji: ❄️
+            wert: -3,4 °C
+          - name: Drinnen
+            emoji: 🛋️
+            wert: 21,8 °C
+  options:
+    statusJidList:
+      - "+12025550123"
+```
+
+Den Status sehen nur die Nummern in `statusJidList` (1 bis 200). Das eigene
+Konto kommt automatisch dazu.
+
+| Feld in `infobild` | Bedeutung |
+|---|---|
+| `titel` | Überschrift, höchstens 40 Zeichen |
+| `untertitel` | kleine Zeile darunter, höchstens 60 Zeichen |
+| `emoji` | Emoji über der Überschrift |
+| `text` | freier Text, höchstens 300 Zeichen |
+| `farbe` | Farbe des Kopfbereichs, zum Beispiel `"#1e4620"` |
+| `hintergrund` | eigenes Bild aus `/config/www` oder `/media` |
+| `zeilen` | bis zu 6 Bänder mit `name`, `wert`, `emoji` und `farbe` |
+
+Steht in `wert` eine Temperatur mit `°`, richtet sich die Farbe des Bands nach
+der Temperatur, sofern keine `farbe` angegeben ist.
+
+`status_id` ist frei wählbar (Buchstaben, Ziffern, `_`, `.`, `-`). Ein neuer
+Beitrag mit derselben ID ersetzt den alten. Ohne `status_id` gilt die
+`message_id` aus der Antwort als ID. `status_id` funktioniert auch mit normalen
+Bildern, Videos und Texten.
+
+Löschen, einzeln, als Liste oder mit `alle`:
+
+```yaml
+action: whatsapp.send_message
+data:
+  clientId: default
+  to: status@broadcast
+  message:
+    active_choice: Custom YAML
+    Custom YAML:
+      status_loeschen: "5555555555"
+```
+
+Das Add-on merkt sich die IDs 24 Stunden, so lange wie WhatsApp den Status
+zeigt. Es löscht nur Beiträge, die es selbst gesendet hat.
+
 ## Zurück zum Original
 
 1. Den Info-Fix **stoppen** und dort **Beim Booten starten** und **Watchdog**
