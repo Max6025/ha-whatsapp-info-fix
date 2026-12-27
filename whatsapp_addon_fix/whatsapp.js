@@ -23,6 +23,7 @@ const { ContactSnapshotError, fetchContactSnapshot, SNAPSHOT_TIMEOUT_MS } = requ
 const { MessageDedupe } = require("./message-dedupe");
 const { MessageRetryCache } = require("./message-retry-cache");
 const { StatusStore, renderInfobild, statusId } = require("./infobild");
+const { renderSzenenbild } = require("./szenenbild");
 const { deleteFromChannel, isChannelTarget, resolveChannel, sendToChannel } = require("./kanal");
 const { attachOfflineSyncMonitor } = require("./offline-sync");
 const { PollStore } = require("./poll-store");
@@ -1354,6 +1355,7 @@ class WhatsappClient extends EventEmitter {
       message = rest;
     }
     if (message?.infobild !== undefined) message = await renderInfobild(message);
+    if (message?.szenenbild !== undefined) message = await renderSzenenbild(message);
 
     const socket = this.#conn;
     const retryCache = this.#retryCache;
@@ -1393,7 +1395,8 @@ class WhatsappClient extends EventEmitter {
         }
         const { status_id: rawId, ...rest } = message;
         const ownId = rawId === undefined ? undefined : statusId(rawId);
-        const content = rest.infobild === undefined ? rest : await renderInfobild(rest);
+        let content = rest.infobild === undefined ? rest : await renderInfobild(rest);
+        if (content.szenenbild !== undefined) content = await renderSzenenbild(content);
         const result = await sendToChannel(socket, this.#baileys, jid, content);
         void this.#rememberStatus(socket, jid, ownId || result.key.id, result.key);
         return result;

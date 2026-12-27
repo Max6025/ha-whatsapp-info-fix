@@ -50,3 +50,7 @@ und den Mitwirkenden von
 [moryoav/ha-addons](https://github.com/moryoav/ha-addons), Stand `v3.5.1`
 (Commit `b88ae8e0935d8ff3a406e5a9a3c4e4137317b69e`). Die geänderte Datei
 `whatsapp.js` ist in der ersten Zeile als geändert gekennzeichnet.
+
+Die Schrift im `szenenbild` ist Montserrat unter der
+[SIL Open Font License](whatsapp_addon_fix/szene/OFL.txt). Die 3D-Szene ist mit
+[werkzeuge/szene_rendern.py](werkzeuge/szene_rendern.py) in Blender gerendert.

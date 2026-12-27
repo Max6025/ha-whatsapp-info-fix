@@ -115,6 +115,31 @@ Konto kommt automatisch dazu.
 Steht in `wert` eine Temperatur mit `°`, richtet sich die Farbe des Bands nach
 der Temperatur, sofern keine `farbe` angegeben ist.
 
+### 3D-Szene mit Temperatur
+
+`szenenbild` ist ein eigenes, zweites Bild: eine verschneite 3D-Hütte, über der
+die Temperatur als Eiszahl schwebt. Es steht an derselben Stelle wie `infobild`
+und geht für Status, Chats und Kanäle. `infobild` bleibt davon unberührt.
+
+```yaml
+status_id: "5555555555"
+szenenbild:
+  temperatur: "{{ states('sensor.aussentemperatur') }}"
+  titel: Hütte
+  untertitel: drinnen gemütliche 21,8°
+```
+
+| Feld in `szenenbild` | Bedeutung |
+|---|---|
+| `temperatur` | Pflicht, zum Beispiel `-3,4` oder `-3.4 °C`; wird auf ganze Grad gerundet, möglich sind −30 bis 45 |
+| `titel` | große Zeile unter der Szene, höchstens 40 Zeichen |
+| `untertitel` | kleine Zeile darunter, höchstens 60 Zeichen |
+
+Die Szene ist immer winterlich. Liefert der Sensor keine Zahl, meldet die Aktion
+einen Fehler und sendet nichts.
+
+### Eigene IDs
+
 `status_id` ist frei wählbar (Buchstaben, Ziffern, `_`, `.`, `-`). Ein neuer
 Beitrag mit derselben ID ersetzt den alten. Ohne `status_id` gilt die
 `message_id` aus der Antwort als ID. `status_id` funktioniert auch mit normalen
@@ -151,8 +176,8 @@ data:
 ```
 
 Das verbundene Konto muss Inhaber oder Admin des Kanals sein. Statt `text` geht
-auch `image`, `video`, `audio`, `sticker` oder `infobild`. `options` ist hier
-nicht nötig. Beiträge mit derselben `status_id` ersetzen einander, gelöscht wird
+auch `image`, `video`, `audio`, `sticker`, `infobild` oder `szenenbild`.
+`options` ist hier nicht nötig. Beiträge mit derselben `status_id` ersetzen einander, gelöscht wird
 mit `status_loeschen` wie beim Status. Das Add-on merkt sich die IDs 30 Tage.
 
 Kanäle sind öffentlich. Keine Adressen, Standorte oder Hinweise auf

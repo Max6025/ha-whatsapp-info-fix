@@ -1,5 +1,11 @@
 # Änderungen
 
+## 3.5.1-info7
+
+- Neu: `szenenbild` erzeugt eine verschneite 3D-Hütte mit der Temperatur als
+  Eiszahl, dazu Titel und Untertitel. Möglich in Status, Chats und Kanälen.
+- `infobild` ist unverändert, bestehende Automatisierungen laufen weiter.
+
 ## 3.5.1-info6
 
 - Beiträge in WhatsApp-Kanäle: Als Ziel dient der Kanal-Link oder die
