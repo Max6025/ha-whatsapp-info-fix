@@ -1,5 +1,13 @@
 # Änderungen
 
+## 3.5.1-info8
+
+- `szenenbild` kennt jetzt elf Wetterlagen bei Tag und bei Nacht, mit Wiese oder
+  Schnee. `wetter` und `tageszeit` nehmen auch die Zustände von Home Assistant an.
+- Neues Motiv: `motiv: auto` zeigt statt der Hütte ein Auto auf der Straße.
+- Ohne die neuen Felder entsteht dasselbe Bild wie in 3.5.1-info7. `infobild` ist
+  unverändert.
+
 ## 3.5.1-info7
 
 - Neu: `szenenbild` erzeugt eine verschneite 3D-Hütte mit der Temperatur als

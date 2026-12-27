@@ -1,5 +1,6 @@
-// Erzeugt das Szenenbild (1080 x 1920): verschneite 3D-Hütte mit der Temperatur
-// als Eiszahl. Szene und Zahlen sind vorgerendert und liegen im Ordner szene.
+// Erzeugt das Szenenbild (1080 x 1920): 3D-Hütte oder Auto mit der Temperatur als
+// schwebender Zahl, je Wetter und Tageszeit. Szenen und Zahlen sind vorgerendert
+// und liegen im Ordner szene, ohne weitere Angaben gilt die Hütte in der Schneenacht.
 // Unabhängig von infobild.js, auch die Schrift wird nicht im System installiert.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -12,7 +13,26 @@ const DIR = path.join(__dirname, "szene");
 const MIN = -30;
 const MAX = 45;
 const ZAHL_TOP = 415; // Oberkante der freigestellten Zahlen
-const FIELDS = ["temperatur", "titel", "untertitel"];
+const WETTER_LINKS = 80; // Lage der Zahlen und Vordergründe im Ordner wetter
+const WETTER_TOP = 410;
+const FIELDS = ["temperatur", "titel", "untertitel", "motiv", "wetter", "tageszeit", "boden"];
+// Eigene Namen und die Wetterzustände von Home Assistant.
+const WETTER = {
+  klar: ["klar", "sonne", "sonnig", "sunny", "clear", "clear-night"],
+  wolkig: ["wolkig", "teilweise bewölkt", "leicht bewölkt", "heiter", "partlycloudy"],
+  bedeckt: ["bedeckt", "bewölkt", "wolken", "cloudy", "exceptional"],
+  regen: ["regen", "regnerisch", "rainy"],
+  starkregen: ["starkregen", "pouring"],
+  gewitter: ["gewitter", "lightning", "lightning-rainy"],
+  schnee: ["schnee", "schneefall", "snowy"],
+  schneeregen: ["schneeregen", "snowy-rainy"],
+  hagel: ["hagel", "hail"],
+  nebel: ["nebel", "neblig", "fog"],
+  wind: ["wind", "windig", "sturm", "windy", "windy-variant"],
+};
+const TAGESZEIT = { tag: ["tag", "hell", "day", "above_horizon"], nacht: ["nacht", "dunkel", "night", "below_horizon"] };
+const MOTIV = { haus: ["haus", "hütte", "huette"], auto: ["auto", "206"] };
+const BODEN = { gruen: ["grün", "gruen", "wiese"], schnee: ["schnee"], auto: ["auto", "automatisch"] };
 const TITEL = { schrift: "titel", size: 92, y: 1568, spacing: -3, fill: "#ffffff" };
 const UNTERTITEL = { schrift: "untertitel", size: 42, y: 1632, spacing: 0, fill: "#dfe0ff" };
 
@@ -43,6 +63,46 @@ const parseTemperature = (value) => {
   const rounded = Math.sign(exact) * Math.round(Math.abs(exact)) || 0;
   if (rounded < MIN || rounded > MAX) fail(`temperatur muss zwischen ${MIN} und ${MAX} liegen.`);
   return rounded;
+};
+
+const choose = (value, field, table) => {
+  const text = clean(value, field, 40).toLowerCase();
+  if (!text) return undefined;
+  const found = Object.keys(table).find((name) => table[name].includes(text));
+  if (!found) fail(`${field} kennt „${text}“ nicht. Möglich: ${Object.keys(table).join(", ")}.`);
+  return found;
+};
+
+/** Wählt die Szene. Schnee liegt bei Schneewetter und bei 0 Grad oder weniger. */
+const chooseScene = (input, temperature) => {
+  const weather = choose(input.wetter, "wetter", WETTER);
+  const night = clean(input.wetter, "wetter", 40).toLowerCase() === "clear-night";
+  const wetter = weather || "schnee";
+  const ground = choose(input.boden, "boden", BODEN) || "auto";
+  const snow = wetter === "schnee" || ground === "schnee" ||
+    (ground === "auto" && (wetter === "schneeregen" || temperature <= 0));
+  return {
+    motiv: choose(input.motiv, "motiv", MOTIV) || "haus",
+    zeit: choose(input.tageszeit, "tageszeit", TAGESZEIT) || (weather && !night ? "tag" : "nacht"),
+    wetter,
+    boden: snow ? "schnee" : "gruen",
+  };
+};
+
+/** Hintergrund und Ebenen: Zahl, davor bei Wetterszenen Bäume und Niederschlag. */
+const sceneFiles = ({ motiv, zeit, wetter, boden }, temperature) => {
+  const name = `${motiv}_${zeit}_${wetter}_${boden}`;
+  if (name === "haus_nacht_schnee_schnee") {
+    return {
+      ground: path.join(DIR, "grund.webp"),
+      layers: [{ input: path.join(DIR, `${temperature}.webp`), left: 0, top: ZAHL_TOP }],
+    };
+  }
+  const file = (part) => path.join(DIR, "wetter", `${part}.webp`);
+  return {
+    ground: file(name),
+    layers: [`${zeit}_${temperature}`, `${name}_v`].map((part) => ({ input: file(part), left: WETTER_LINKS, top: WETTER_TOP })),
+  };
 };
 
 /** Setzt eine Zeile mittig aus Schriftumrissen, Emojis kommen als eigene Ebene. */
@@ -88,9 +148,12 @@ const renderSzenenbild = async (message) => {
   const unknown = Object.keys(szenenbild).find((name) => !FIELDS.includes(name));
   if (unknown) fail(`Das Feld ${unknown.slice(0, 40)} gibt es nicht.`);
   const temperature = parseTemperature(szenenbild.temperatur);
+  const scene = chooseScene(szenenbild, temperature);
+  const { ground, layers } = sceneFiles(scene, temperature);
   const lines = [
     layout(clean(szenenbild.titel, "titel", 40), "titel", TITEL),
-    layout(clean(szenenbild.untertitel, "untertitel", 60), "untertitel", UNTERTITEL),
+    layout(clean(szenenbild.untertitel, "untertitel", 60), "untertitel",
+      scene.zeit === "tag" ? { ...UNTERTITEL, fill: "#ffffff" } : UNTERTITEL),
   ];
   const sharp = require("sharp");
   let image;
@@ -98,8 +161,8 @@ const renderSzenenbild = async (message) => {
   try {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${lines.map(({ paths }) => paths).join("")}</svg>`;
     const emojis = await Promise.all(lines.flatMap(({ emojis: list }) => list).map((emoji) => renderEmoji(sharp, emoji)));
-    image = await sharp(path.join(DIR, "grund.webp")).composite([
-      { input: path.join(DIR, `${temperature}.webp`), left: 0, top: ZAHL_TOP },
+    image = await sharp(ground).composite([
+      ...layers,
       { input: Buffer.from(svg) },
       ...emojis,
     ]).jpeg({ quality: 92 }).toBuffer();
@@ -111,4 +174,4 @@ const renderSzenenbild = async (message) => {
   };
 };
 
-module.exports = { parseTemperature, renderSzenenbild };
+module.exports = { WETTER, chooseScene, parseTemperature, renderSzenenbild };

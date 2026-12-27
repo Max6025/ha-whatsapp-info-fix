@@ -52,5 +52,6 @@ und den Mitwirkenden von
 `whatsapp.js` ist in der ersten Zeile als geändert gekennzeichnet.
 
 Die Schrift im `szenenbild` ist Montserrat unter der
-[SIL Open Font License](whatsapp_addon_fix/szene/OFL.txt). Die 3D-Szene ist mit
-[werkzeuge/szene_rendern.py](werkzeuge/szene_rendern.py) in Blender gerendert.
+[SIL Open Font License](whatsapp_addon_fix/szene/OFL.txt). Die 3D-Szenen samt
+Auto sind selbst modelliert und mit den Skripten in [werkzeuge](werkzeuge) in
+Blender gerendert.

@@ -117,14 +117,18 @@ der Temperatur, sofern keine `farbe` angegeben ist.
 
 ### 3D-Szene mit Temperatur
 
-`szenenbild` ist ein eigenes, zweites Bild: eine verschneite 3D-Hütte, über der
-die Temperatur als Eiszahl schwebt. Es steht an derselben Stelle wie `infobild`
-und geht für Status, Chats und Kanäle. `infobild` bleibt davon unberührt.
+`szenenbild` ist ein eigenes, zweites Bild: eine 3D-Szene, über der die
+Temperatur als große Zahl schwebt, wahlweise mit Hütte oder Auto. Es steht an
+derselben Stelle wie `infobild` und geht für Status, Chats und Kanäle.
+`infobild` bleibt davon unberührt.
 
 ```yaml
 status_id: "5555555555"
 szenenbild:
   temperatur: "{{ states('sensor.aussentemperatur') }}"
+  wetter: "{{ states('weather.zuhause') }}"
+  tageszeit: "{{ states('sun.sun') }}"
+  motiv: haus
   titel: Hütte
   untertitel: drinnen gemütliche 21,8°
 ```
@@ -134,9 +138,28 @@ szenenbild:
 | `temperatur` | Pflicht, zum Beispiel `-3,4` oder `-3.4 °C`; wird auf ganze Grad gerundet, möglich sind −30 bis 45 |
 | `titel` | große Zeile unter der Szene, höchstens 40 Zeichen |
 | `untertitel` | kleine Zeile darunter, höchstens 60 Zeichen |
+| `motiv` | `haus` (Standard) oder `auto` |
+| `wetter` | siehe nächste Tabelle; ohne Angabe Schnee |
+| `tageszeit` | `tag` oder `nacht`, auch der Zustand von `sun.sun`; ohne Angabe Tag, sobald `wetter` gesetzt ist, sonst Nacht |
+| `boden` | `auto` (Standard), `schnee` oder `wiese`; `auto` legt Schnee bei `schnee`, `schneeregen` und ab 0° abwärts |
 
-Die Szene ist immer winterlich. Liefert der Sensor keine Zahl, meldet die Aktion
-einen Fehler und sendet nichts.
+| `wetter` | Zustand in Home Assistant |
+|---|---|
+| `klar` (auch `sonne`) | `sunny`, `clear-night` (von selbst Nacht) |
+| `wolkig` | `partlycloudy` |
+| `bedeckt` | `cloudy`, `exceptional` |
+| `regen` | `rainy` |
+| `starkregen` | `pouring` |
+| `gewitter` | `lightning`, `lightning-rainy` |
+| `schnee` | `snowy` |
+| `schneeregen` | `snowy-rainy` |
+| `hagel` | `hail` |
+| `nebel` | `fog` |
+| `wind` | `windy`, `windy-variant` |
+
+Nur mit `temperatur`, `titel` und `untertitel` entsteht die Hütte in der
+Schneenacht. Liefert ein Sensor keinen brauchbaren Wert, zum Beispiel
+`unavailable`, meldet die Aktion einen Fehler und sendet nichts.
 
 ### Eigene IDs
 
