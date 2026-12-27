@@ -1,5 +1,11 @@
 # Änderungen
 
+## 3.5.1-info9
+
+- `szenenbild` zeigt die Temperatur auf Wunsch mit Komma: `nachkommastellen: 2`
+  ergibt zum Beispiel `18,25°`, möglich sind 0 bis 2 Stellen. Ohne dieses Feld
+  bleiben alle Bilder wie in 3.5.1-info8.
+
 ## 3.5.1-info8
 
 - `szenenbild` kennt jetzt elf Wetterlagen bei Tag und bei Nacht, mit Wiese oder

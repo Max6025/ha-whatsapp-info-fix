@@ -157,6 +157,12 @@ if ARGS[2]=='grund':
     # Die Zahl bleibt für die Kamera unsichtbar, wirft aber Licht und Schatten.
     zahl(-3).visible_camera=False
     sc.render.filepath=f'{ZIEL}/grund.png'; bpy.ops.render.render(write_still=True)
+    # Vordergrund allein: alles vor der Zahl, für Zahlen mit Nachkommastellen.
+    bpy.context.view_layer.update()
+    for o in sc.objects:
+        if o.type in('MESH','CURVE') and (max(o.dimensions)>5 or o.matrix_world.translation.y>=.95): o.visible_camera=False
+    sc.render.film_transparent=True; sc.render.image_settings.color_mode='RGBA'
+    sc.render.filepath=f'{ZIEL}/haus_nacht_schnee_schnee_v.png'; bpy.ops.render.render(write_still=True)
 else:
     # Alles außer der Zahl ist Aussparung, damit Flocken davor frei bleiben.
     for o in sc.objects: o.is_holdout=True

@@ -135,7 +135,8 @@ szenenbild:
 
 | Feld in `szenenbild` | Bedeutung |
 |---|---|
-| `temperatur` | Pflicht, zum Beispiel `-3,4` oder `-3.4 °C`; wird auf ganze Grad gerundet, möglich sind −30 bis 45 |
+| `temperatur` | Pflicht, zum Beispiel `-3,4` oder `-3.4 °C`; wird auf ganze Grad gerundet, sofern `nachkommastellen` nichts anderes sagt, möglich sind −30 bis 45 |
+| `nachkommastellen` | `0` (Standard), `1` oder `2`; mit `2` steht zum Beispiel `18,25°` im Bild, immer mit Komma |
 | `titel` | große Zeile unter der Szene, höchstens 40 Zeichen |
 | `untertitel` | kleine Zeile darunter, höchstens 60 Zeichen |
 | `motiv` | `haus` (Standard) oder `auto` |

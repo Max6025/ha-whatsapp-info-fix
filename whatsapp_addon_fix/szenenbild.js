@@ -15,7 +15,7 @@ const MAX = 45;
 const ZAHL_TOP = 415; // Oberkante der freigestellten Zahlen
 const WETTER_LINKS = 80; // Lage der Zahlen und Vordergründe im Ordner wetter
 const WETTER_TOP = 410;
-const FIELDS = ["temperatur", "titel", "untertitel", "motiv", "wetter", "tageszeit", "boden"];
+const FIELDS = ["temperatur", "titel", "untertitel", "motiv", "wetter", "tageszeit", "boden", "nachkommastellen"];
 // Eigene Namen und die Wetterzustände von Home Assistant.
 const WETTER = {
   klar: ["klar", "sonne", "sonnig", "sunny", "clear", "clear-night"],
@@ -55,13 +55,15 @@ const clean = (value, field, max) => {
 };
 
 /** Nimmt -3.4, "-3,4" und "−3,4 °C" an und rundet auf ganze Grad. */
-const parseTemperature = (value) => {
+const parseTemperature = (value, places = 0) => {
   const match = clean(value, "temperatur", 20).replace(/\u2212/g, "-")
     .match(/^([+-]?\d+(?:[.,]\d+)?)\s*(?:°\s*C?|C)?$/i);
   if (!match) fail("temperatur muss eine Zahl sein.");
-  const exact = Number(match[1].replace(",", "."));
-  const rounded = Math.sign(exact) * Math.round(Math.abs(exact)) || 0;
-  if (rounded < MIN || rounded > MAX) fail(`temperatur muss zwischen ${MIN} und ${MAX} liegen.`);
+  const [, whole, fraction = ""] = match[1].replace(",", ".").match(/^[+-]?(\d+)(?:\.(\d+))?$/);
+  // Kaufmännisch aus den Ziffern gerundet, damit 1,005 nicht am Gleitkomma scheitert.
+  const digits = Number(whole + fraction.slice(0, places).padEnd(places, "0")) + (Number(fraction[places] || 0) >= 5 ? 1 : 0);
+  const rounded = (match[1].startsWith("-") ? -digits : digits) / 10 ** places || 0;
+  if (Math.trunc(rounded) < MIN || Math.trunc(rounded) > MAX) fail(`temperatur muss zwischen ${MIN} und ${MAX} liegen.`);
   return rounded;
 };
 
@@ -89,9 +91,47 @@ const chooseScene = (input, temperature) => {
   };
 };
 
+const choosePlaces = (value) => {
+  const text = clean(value, "nachkommastellen", 5);
+  if (!["", "0", "1", "2"].includes(text)) fail("nachkommastellen kann 0, 1 oder 2 sein.");
+  return Number(text || 0);
+};
+
+let numerals;
+/** Setzt eine Kommazahl aus einzelnen 3D-Zeichen an ihre perspektivische Lage. */
+const decimalLayers = async (sharp, temperature, places, zeit) => {
+  numerals ||= JSON.parse(fs.readFileSync(path.join(DIR, "ziffern.json"), "utf8"));
+  const { groesse, mitte, luft, x0, schritt, lage: [a, b, c, d, e], breiten, bilder } = numerals;
+  const point = (x) => [(a * x + b) / (e * x + 1), (c * x + d) / (e * x + 1)];
+  const signs = [...temperature.toFixed(places).replace(".", ",").replace("-", "\u2212"), "°"];
+  const space = (sign) => (sign === "," ? luft : 0); // etwas Luft links und rechts vom Komma
+  let x = mitte - signs.reduce((sum, sign) => sum + breiten[sign] + 2 * space(sign), 0) * groesse / 2;
+  const layers = await Promise.all(signs.map(async (sign) => {
+    const at = x + space(sign) * groesse;
+    x = at + (breiten[sign] + space(sign)) * groesse;
+    const near = (slot) => Math.abs(x0 + Number(slot) * schritt - at);
+    const slot = Object.keys(bilder[sign]).reduce((best, next) => (near(next) < near(best) ? next : best));
+    const [strip, left, top, width, height] = bilder[sign][slot];
+    const [fromX, fromY] = point(x0 + Number(slot) * schritt);
+    const [toX, toY] = point(at);
+    return {
+      input: await sharp(path.join(DIR, "wetter", `${zeit}_z${strip}.webp`))
+        .extract({ left, top: top - numerals.oben, width, height }).png().toBuffer(),
+      left: Math.round(left + toX - fromX), top: Math.round(top + toY - fromY),
+    };
+  }));
+  return layers.reverse(); // Die Kamera steht links: linke Zeichen verdecken rechte.
+};
+
 /** Hintergrund und Ebenen: Zahl, davor bei Wetterszenen Bäume und Niederschlag. */
-const sceneFiles = ({ motiv, zeit, wetter, boden }, temperature) => {
+const sceneFiles = ({ motiv, zeit, wetter, boden }, temperature, decimals) => {
   const name = `${motiv}_${zeit}_${wetter}_${boden}`;
+  if (decimals) {
+    return {
+      ground: path.join(DIR, name === "haus_nacht_schnee_schnee" ? "grund.webp" : `wetter/${name}.webp`),
+      layers: [...decimals, { input: path.join(DIR, "wetter", `${name}_v.webp`), left: WETTER_LINKS, top: WETTER_TOP }],
+    };
+  }
   if (name === "haus_nacht_schnee_schnee") {
     return {
       ground: path.join(DIR, "grund.webp"),
@@ -147,9 +187,9 @@ const renderSzenenbild = async (message) => {
   if (rest.image !== undefined || rest.infobild !== undefined) fail("geht nicht zusammen mit infobild oder image.");
   const unknown = Object.keys(szenenbild).find((name) => !FIELDS.includes(name));
   if (unknown) fail(`Das Feld ${unknown.slice(0, 40)} gibt es nicht.`);
-  const temperature = parseTemperature(szenenbild.temperatur);
+  const places = choosePlaces(szenenbild.nachkommastellen);
+  const temperature = parseTemperature(szenenbild.temperatur, places);
   const scene = chooseScene(szenenbild, temperature);
-  const { ground, layers } = sceneFiles(scene, temperature);
   const lines = [
     layout(clean(szenenbild.titel, "titel", 40), "titel", TITEL),
     layout(clean(szenenbild.untertitel, "untertitel", 60), "untertitel",
@@ -159,6 +199,7 @@ const renderSzenenbild = async (message) => {
   let image;
   let thumbnail;
   try {
+    const { ground, layers } = sceneFiles(scene, temperature, places ? await decimalLayers(sharp, temperature, places, scene.zeit) : undefined);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${lines.map(({ paths }) => paths).join("")}</svg>`;
     const emojis = await Promise.all(lines.flatMap(({ emojis: list }) => list).map((emoji) => renderEmoji(sharp, emoji)));
     image = await sharp(ground).composite([

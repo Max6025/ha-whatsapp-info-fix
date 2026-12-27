@@ -2,6 +2,8 @@
 
 blender -b -P wetterszenen_rendern.py -- SCHRIFT ZIEL szene haus_tag_regen_gruen [weitere ...]
 blender -b -P wetterszenen_rendern.py -- SCHRIFT ZIEL zahlen tag|nacht VON BIS
+blender -b -P wetterszenen_rendern.py -- SCHRIFT ZIEL ziffern tag|nacht ZEICHEN   (für Nachkommastellen)
+blender -b -P wetterszenen_rendern.py -- SCHRIFT ZIEL probe tag|nacht TEXT        (Vergleichsbild)
 Eine Szene ergibt NAME.png (alles) und NAME_v.png (nur was vor der Zahl liegt).
 Aufbau NAME: motiv_tageszeit_wetter_boden. Die Vorschaugröße steuert PROZENT.
 """
@@ -66,15 +68,16 @@ def rauschfarbe(m,c1,c2,skala=3,lo=.4,hi=.6):
     nt.links.new(tc.outputs['Object'],no.inputs[0]); nt.links.new(no.outputs[0],r.inputs[0]); nt.links.new(r.outputs[0],b.inputs['Base Color']); return m
 # ---------- Szene
 AUTO={}
+GROESSE,MITTE,GRUNDLINIE=3.5,.08,3.15 # Kommazahlen
 def raeumen(behalten):
     KUGEL.clear()
     weg=[o for o in bpy.data.objects if not(behalten and (o==AUTO.get('o') or o.parent==AUTO.get('o')))]
     for o in weg: bpy.data.objects.remove(o)
     if not behalten: AUTO.clear()
     bpy.ops.outliner.orphans_purge(do_recursive=True)
-def zahl(grad,m):
-    cu=bpy.data.curves.new('z','FONT'); cu.body=str(grad).replace('-','\u2212')+'°'; cu.font=bpy.data.fonts.load(FONT,check_existing=True); cu.align_x='CENTER'; cu.size=4.7; cu.extrude=.22; cu.bevel_depth=.05; cu.bevel_resolution=4
-    o=bpy.data.objects.new('z',cu); col.objects.link(o); o.location=(-.25,1.2,2.75); o.rotation_euler=(math.pi/2,0,0)
+def zahl(grad,m,x=-.25,z=2.75,groesse=4.7,links=False):
+    k=groesse/4.7; cu=bpy.data.curves.new('z','FONT'); cu.body=grad if links or groesse!=4.7 else str(grad).replace('-','\u2212')+'°'; cu.font=bpy.data.fonts.load(FONT,check_existing=True); cu.align_x='LEFT' if links else 'CENTER'; cu.size=groesse; cu.extrude=.22*k; cu.bevel_depth=.05*k; cu.bevel_resolution=4
+    o=bpy.data.objects.new('z',cu); col.objects.link(o); o.location=(x,1.2,z); o.rotation_euler=(math.pi/2,0,0)
     dg=bpy.context.evaluated_depsgraph_get(); me=bpy.data.meshes.new_from_object(o.evaluated_get(dg)); o2=bpy.data.objects.new('zahl',me); col.objects.link(o2); o2.matrix_world=o.matrix_world.copy(); o2.location=o.location; o2.rotation_euler=o.rotation_euler; bpy.data.objects.remove(o)
     me.materials.clear(); [me.materials.append(x) for x in m]
     for p in me.polygons: p.material_index=1 if abs(p.normal.z)<.6 else 0
@@ -333,6 +336,27 @@ if ART=='szene':
         rendern(name+'_v',True)
         if AUTO.get('o'):
             for o in AUTO['o'].children: o.visible_camera=True
+elif ART in('ziffern','probe'):
+    # Einzelne Zeichen in festen Abständen, damit szenenbild.js sie perspektivisch
+    # richtig zu Kommazahlen zusammensetzt. Lage und Breiten stehen in ziffern_*.json.
+    import json
+    zeit,text=ARGS[3:5]; nacht=zeit=='nacht'; w='schnee' if nacht else 'wolkig'; himmel(nacht,w); beleuchtung(nacht,w); einstellen(); bpy.context.view_layer.update()
+    X0,SCHRITT,PHASEN,ANZAHL=-4.5,.45,4,20
+    def bild(p): c=sc.camera.matrix_world.inverted()@Vector(p); f=540/math.tan(WINKEL/2); return 540+f*c.x/-c.z,960-f*c.y/-c.z-HUB
+    if ART=='probe': zahl(text,zahlmat(),MITTE,GRUNDLINIE,GROESSE); rendern(f'probe_{zeit}',True)
+    else:
+        alle=[]
+        for zeichen in text:
+            name={',':'komma','\u2212':'minus','°':'grad'}.get(zeichen,zeichen); zmat=zahlmat()
+            for ph in range(PHASEN):
+                os_=[]
+                for k in range(ph,ANZAHL,PHASEN):
+                    x=X0+k*SCHRITT; o=zahl(zeichen,zmat,x,GRUNDLINIE,GROESSE,True); os_.append(o); b=[bild(o.matrix_basis@v.co) for v in o.data.vertices]
+                    kasten=[math.floor(min(p[0] for p in b))-3,math.floor(min(p[1] for p in b))-3,math.ceil(max(p[0] for p in b))+3,math.ceil(max(p[1] for p in b))+3]
+                    if kasten[0]>=0 and kasten[2]<=1080: alle.append(dict(zeichen=zeichen,k=k,datei=f'{zeit}_z{name}_{ph}',kasten=kasten))
+                rendern(f'{zeit}_z{name}_{ph}',True)
+                for o in os_: bpy.data.objects.remove(o)
+        json.dump(dict(x0=X0,schritt=SCHRITT,punkte=[[x,*bild((x,1.2,GRUNDLINIE))] for x in(-4,0,4)],bilder=alle),open(f'{ZIEL}/ziffern_{zeit}_{ord(text[0])}.json','w'))
 else:
     zeit,von,bis=ARGS[3],int(ARGS[4]),int(ARGS[5]); nacht=zeit=='nacht'; w='schnee' if nacht else 'wolkig'; himmel(nacht,w); beleuchtung(nacht,w); einstellen()
     for g in range(von,bis+1): z=zahl(g,zahlmat()); rendern(f'{zeit}_{g}',True); bpy.data.objects.remove(z)
