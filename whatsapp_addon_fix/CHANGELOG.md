@@ -1,5 +1,13 @@
 # Änderungen
 
+## 3.5.1-info10
+
+- Neu: `alle_status_loeschen: true` löscht alle eigenen Status-Beiträge auf
+  einmal, auch die vom Handy. Das Add-on meldet das Ergebnis als
+  Benachrichtigung in Home Assistant, als Ereignis und in der Antwort.
+- Das Add-on führt dafür eine Liste der eigenen Status-Beiträge.
+  `status_loeschen` und alle Bilder bleiben unverändert.
+
 ## 3.5.1-info9
 
 - `szenenbild` zeigt die Temperatur auf Wunsch mit Komma: `nachkommastellen: 2`

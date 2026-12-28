@@ -25,6 +25,7 @@ const { MessageRetryCache } = require("./message-retry-cache");
 const { StatusStore, renderInfobild, statusId } = require("./infobild");
 const { renderSzenenbild } = require("./szenenbild");
 const { deleteFromChannel, isChannelTarget, resolveChannel, sendToChannel } = require("./kanal");
+const { StatusListe, answerInTime, deleteAll, report, user, wantsDeleteAll } = require("./statusliste");
 const { attachOfflineSyncMonitor } = require("./offline-sync");
 const { PollStore } = require("./poll-store");
 const {
@@ -68,6 +69,7 @@ const isPlainObject = (value) =>
 const isSocketVersion = (version) =>
   Array.isArray(version) && version.length === 3 && version.every(Number.isInteger);
 
+const STATUS_NODE_EVENT = "CB:message,from:status@broadcast";
 const USER_JID_PATTERN = /^[1-9]\d{4,14}@s\.whatsapp\.net$/;
 const LID_JID_PATTERN = /^[1-9]\d{4,30}@lid$/;
 const GROUP_JID_PATTERN = /^\d[\d-]{3,62}\d@g\.us$/;
@@ -363,6 +365,7 @@ class WhatsappClient extends EventEmitter {
       directory: path,
       onError: () => this.#socketLogger.warn?.("Chat archive cache could not be loaded or saved."),
     });
+    this.#ownStatus = new StatusListe(path);
     this.#pollStore = new PollStore({
       directory: path,
       onError: () => this.#socketLogger.warn?.("Poll cache could not be loaded or saved."),
@@ -556,11 +559,18 @@ class WhatsappClient extends EventEmitter {
       isCurrent: () => this.#conn === socket && !this.#status.disconnected,
       // onDiagnostic: (diagnostic) => this.#emitDecryptionDiagnostic(() => diagnostic),
     });
+    // Only the raw stanza of a story from the phone names its audience.
+    const onStatusNode = (node) => {
+      if (this.#conn === socket) this.#ownStatus.onNode(node);
+    };
+    socket.ws?.on?.(STATUS_NODE_EVENT, onStatusNode);
+    this.#statusListener = () => socket.ws?.off?.(STATUS_NODE_EVENT, onStatusNode);
     // Register before the connection opens and before HA consumers strip context.
     socket.ev.on("messages.upsert", ({ messages }) => {
       if (this.#conn !== socket) return;
       for (const message of messages || []) {
         if (!this.#status.disconnected) this.#rememberPoll(message);
+        if (!this.#status.disconnected) this.#rememberOwnStatus(message);
         if (this.#retryCache === retryCache) this.#cacheRetryMessage(message);
       }
     });
@@ -890,6 +900,8 @@ class WhatsappClient extends EventEmitter {
 
   /** Release the contact, archive, and synchronization listeners for this socket. */
   #closeSocketWatchers = () => {
+    this.#statusListener?.();
+    this.#statusListener = undefined;
     this.#contactListeners?.();
     this.#contactListeners = undefined;
     this.#archiveListeners?.();
@@ -1344,6 +1356,7 @@ class WhatsappClient extends EventEmitter {
       requireString(recipient, "recipient", { maxLength: 128 })
     );
     const jid = await this.#resolveSendJid(phoneJid, isBareNumber);
+    if (wantsDeleteAll(jid, message)) return this.#deleteAllStatuses();
     if (message?.status_loeschen !== undefined) {
       return this.#deleteStatus(jid, message.status_loeschen);
     }
@@ -1376,12 +1389,83 @@ class WhatsappClient extends EventEmitter {
       if (ownId || (jid === "status@broadcast" && !message?.delete)) {
         void this.#rememberStatus(socket, jid, ownId || result?.key?.id, result?.key, options);
       }
+      if (jid === "status@broadcast" && options?.statusJidList) {
+        this.#ownStatus.noteAudience(result?.key?.id, options.statusJidList);
+        this.#rememberOwnStatus(result);
+      }
       stripMessageContext(result?.message);
       return result;
     });
   };
 
   #statusStore = new StatusStore();
+  #ownStatus;
+  #statusListener;
+  #deleting = new Set();
+  #deleteAllTask;
+
+  #ownNumber = () => user((this.#conn?.authState?.creds || this.#credentials?.creds)?.me?.id);
+
+  /** Keep every own story, whether it was posted here or on the phone. */
+  #rememberOwnStatus = (message) => {
+    try {
+      this.#ownStatus.onMessage(
+        this.#ownNumber(), message, this.#baileys.extractMessageContent, this.#deleting
+      );
+    } catch {
+      // Story bookkeeping must never interrupt message processing.
+    }
+  };
+
+  /** Delete every own story and report the result to Home Assistant. */
+  #deleteAllStatuses = () => {
+    if (!this.#deleteAllTask) {
+      const task = this.#runDeleteAll()
+        .catch((error) => {
+          console.warn(`[Info-Fix] Status nicht gelöscht: ${describeSendError(error)}`);
+          return { gefunden: 0, geloescht: 0, offen: 0, fehler: true };
+        })
+        .then(async (result) => {
+          this.#deleteAllTask = undefined;
+          await report(result);
+          return result;
+        });
+      this.#deleteAllTask = task;
+    }
+    return answerInTime(this.#deleteAllTask);
+  };
+
+  #runDeleteAll = async () => {
+    const socket = this.#conn;
+    const owner = this.#ownNumber();
+    const me = socket.authState?.creds?.me;
+    // Add-on posts from before the list existed are only known to the older store.
+    const older = this.#statusStore.ids("status@broadcast")
+      .map((name) => ({ name, ...this.#statusStore.get("status@broadcast", name) }))
+      .filter(({ key }) => key?.id && [undefined, user(me?.id), user(me?.lid)].includes(user(key.participant)));
+    for (const { key, statusJidList } of older) {
+      this.#ownStatus.add(owner, key.id, { audience: statusJidList });
+    }
+    const posts = this.#ownStatus.list(owner);
+    // The echo of an own delete must not drop a post that WhatsApp has not confirmed.
+    for (const { id } of posts) this.#deleting.add(id);
+    return deleteAll({
+      socket, posts, baileys: this.#baileys, describe: describeSendError,
+      getContacts: this.getContacts,
+      isCurrent: () => this.#conn === socket && this.#status.connected,
+      onDeleted: (id) => {
+        this.#ownStatus.remove(owner, id);
+        this.#deleting.delete(id);
+        for (const { name, key } of older) {
+          // A newer post may have taken over the same name meanwhile.
+          if (key.id === id && this.#statusStore.get("status@broadcast", name)?.key?.id === id) {
+            this.#statusStore.remove("status@broadcast", name);
+          }
+        }
+      },
+    });
+  };
+
   #channels = new Map();
 
   /** Post to a channel, or delete posts there by their IDs. */
@@ -1390,6 +1474,7 @@ class WhatsappClient extends EventEmitter {
       const socket = this.#conn;
       try {
         const jid = await resolveChannel(socket, target, this.#channels);
+        wantsDeleteAll(jid, message);
         if (message?.status_loeschen !== undefined) {
           return await this.#deleteStatus(jid, message.status_loeschen);
         }

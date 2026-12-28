@@ -183,7 +183,40 @@ data:
 ```
 
 Das Add-on merkt sich die IDs 24 Stunden, so lange wie WhatsApp den Status
-zeigt. Es löscht nur Beiträge, die es selbst gesendet hat.
+zeigt. `status_loeschen` löscht nur Beiträge, die es selbst gesendet hat.
+
+### Alle Status löschen, auch die vom Handy
+
+```yaml
+action: whatsapp.send_message
+data:
+  clientId: default
+  to: status@broadcast
+  message:
+    active_choice: Custom YAML
+    Custom YAML:
+      alle_status_loeschen: true
+```
+
+Das löscht jeden eigenen Status-Beitrag, den das Add-on kennt: eigene, die aus
+Home Assistant und die von Hand auf dem Handy erstellten. `options` ist nicht
+nötig.
+
+Danach bestätigt das Add-on in Home Assistant mit einer Benachrichtigung, zum
+Beispiel „4 Status-Beiträge gelöscht und von WhatsApp bestätigt.“ Gezählt wird
+nur, was der WhatsApp-Server angenommen hat. Bleibt etwas offen, steht das
+dabei, und die Aktion lässt sich wiederholen.
+
+Für Automatisierungen gibt es das Ereignis `whatsapp_status_geloescht` mit
+`gefunden`, `geloescht` und `offen`, bei einem Abbruch zusätzlich `fehler`. Dieselben Werte stehen in der Antwort der
+Aktion. Dauert das Löschen länger als 8 Sekunden, steht dort `laeuft: true`, und
+das Ergebnis kommt nur als Benachrichtigung und Ereignis.
+
+- Beiträge vom Handy kennt das Add-on erst ab Version 3.5.1-info10. Ältere
+  verschwinden nach 24 Stunden von selbst.
+- Die Liste reicht 3 Tage zurück. War das Add-on aus, holt es verpasste Beiträge
+  beim nächsten Verbinden nach, sofern WhatsApp sie nachliefert.
+- Fremde Status, Gruppen-Status und Kanäle bleiben unberührt.
 
 ## Kanäle
 
