@@ -203,19 +203,35 @@ Home Assistant und die von Hand auf dem Handy erstellten. `options` ist nicht
 nötig.
 
 Danach bestätigt das Add-on in Home Assistant mit einer Benachrichtigung, zum
-Beispiel „4 Status-Beiträge gelöscht und von WhatsApp bestätigt.“ Gezählt wird
-nur, was der WhatsApp-Server angenommen hat. Bleibt etwas offen, steht das
-dabei, und die Aktion lässt sich wiederholen.
+Beispiel „4 Status-Beiträge gelöscht. Die Handys der Empfänger haben es
+bestätigt.“ Fehlt die Bestätigung eines Handys, steht das dabei. Das Add-on
+schickt den Löschbefehl dann von selbst noch einmal, sobald sich das Handy
+wieder meldet.
 
-Für Automatisierungen gibt es das Ereignis `whatsapp_status_geloescht` mit
-`gefunden`, `geloescht` und `offen`, bei einem Abbruch zusätzlich `fehler`. Dieselben Werte stehen in der Antwort der
-Aktion. Dauert das Löschen länger als 8 Sekunden, steht dort `laeuft: true`, und
-das Ergebnis kommt nur als Benachrichtigung und Ereignis.
+Die Aktion wiederholt auch frühere Löschungen, die noch nicht überall
+angekommen sind. Das betrifft vor allem Beiträge, die durch einen neuen mit
+derselben `status_id` ersetzt wurden, während ein Handy nicht erreichbar war.
+
+Für Automatisierungen gibt es das Ereignis `whatsapp_status_geloescht`.
+Dieselben Werte stehen in der Antwort der Aktion:
+
+| Feld | Bedeutung |
+|---|---|
+| `gefunden` | Beiträge, die noch nie gelöscht waren |
+| `geloescht` | davon vom WhatsApp-Server angenommen |
+| `offen` | davon fehlgeschlagen, Aktion wiederholen |
+| `wiederholt` | frühere Löschungen, die noch einmal gesendet wurden |
+| `unbestaetigt` | Beiträge, bei denen ein Handy noch nicht bestätigt hat |
+| `fehler` | `true`, wenn der ganze Lauf abgebrochen ist |
+
+Dauert das Löschen länger als 8 Sekunden, steht in der Antwort `laeuft: true`,
+und das Ergebnis kommt nur als Benachrichtigung und Ereignis.
 
 - Beiträge vom Handy kennt das Add-on erst ab Version 3.5.1-info10. Ältere
   verschwinden nach 24 Stunden von selbst.
-- Die Liste reicht 3 Tage zurück. War das Add-on aus, holt es verpasste Beiträge
-  beim nächsten Verbinden nach, sofern WhatsApp sie nachliefert.
+- Die Liste reicht 3 Tage zurück, für bereits gelöschte Beiträge 26 Stunden.
+  War das Add-on aus, holt es verpasste Beiträge beim nächsten Verbinden nach,
+  sofern WhatsApp sie nachliefert.
 - Fremde Status, Gruppen-Status und Kanäle bleiben unberührt.
 
 ## Kanäle

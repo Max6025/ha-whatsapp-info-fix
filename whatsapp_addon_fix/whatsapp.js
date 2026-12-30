@@ -25,7 +25,9 @@ const { MessageRetryCache } = require("./message-retry-cache");
 const { StatusStore, renderInfobild, statusId } = require("./infobild");
 const { renderSzenenbild } = require("./szenenbild");
 const { deleteFromChannel, isChannelTarget, resolveChannel, sendToChannel } = require("./kanal");
-const { StatusListe, answerInTime, deleteAll, report, user, wantsDeleteAll } = require("./statusliste");
+const {
+  StatusListe, answerInTime, deleteAll, report, revokePosts, user, wantsDeleteAll, zeiten,
+} = require("./statusliste");
 const { attachOfflineSyncMonitor } = require("./offline-sync");
 const { PollStore } = require("./poll-store");
 const {
@@ -481,6 +483,8 @@ class WhatsappClient extends EventEmitter {
       browser,
       defaultQueryTimeoutMs: undefined,
       getMessage: async (key) => {
+        // A phone that asks again for a deleted story must not get it back.
+        if (key?.remoteJid === "status@broadcast" && this.#ownStatus.isRevoked(key.id)) return undefined;
         const message =
           this.#retryCache === retryCache ? retryCache.get(key) : undefined;
         // this.#emitDecryptionDiagnostic(() => ({
@@ -563,8 +567,15 @@ class WhatsappClient extends EventEmitter {
     const onStatusNode = (node) => {
       if (this.#conn === socket) this.#ownStatus.onNode(node);
     };
+    const onStatusReceipts = (updates) => {
+      if (this.#conn === socket && !this.#status.disconnected) this.#onStatusReceipts(updates);
+    };
     socket.ws?.on?.(STATUS_NODE_EVENT, onStatusNode);
-    this.#statusListener = () => socket.ws?.off?.(STATUS_NODE_EVENT, onStatusNode);
+    socket.ev.on("message-receipt.update", onStatusReceipts);
+    this.#statusListener = () => {
+      socket.ws?.off?.(STATUS_NODE_EVENT, onStatusNode);
+      socket.ev.off?.("message-receipt.update", onStatusReceipts);
+    };
     // Register before the connection opens and before HA consumers strip context.
     socket.ev.on("messages.upsert", ({ messages }) => {
       if (this.#conn !== socket) return;
@@ -660,6 +671,9 @@ class WhatsappClient extends EventEmitter {
     await this.#cacheLoad;
     await this.#archiveStore.flush();
     await this.#pollStore.flush();
+    clearTimeout(this.#healTimer);
+    this.#healTimer = undefined;
+    this.#ownStatus.flush();
     await this.#credentialWrite;
   };
 
@@ -1401,26 +1415,62 @@ class WhatsappClient extends EventEmitter {
   #statusStore = new StatusStore();
   #ownStatus;
   #statusListener;
-  #deleting = new Set();
   #deleteAllTask;
+  #healTimer;
+  #healUsers = new Set();
+  #healTask = Promise.resolve();
 
-  #ownNumber = () => user((this.#conn?.authState?.creds || this.#credentials?.creds)?.me?.id);
+  /** The account whose stories are tracked: its number, and the IDs it is known by. */
+  #statusAccount = () => {
+    const me = (this.#conn?.authState?.creds || this.#credentials?.creds)?.me;
+    return { owner: user(me?.id), own: new Set([user(me?.id), user(me?.lid)].filter(Boolean)) };
+  };
 
   /** Keep every own story, whether it was posted here or on the phone. */
   #rememberOwnStatus = (message) => {
     try {
-      this.#ownStatus.onMessage(
-        this.#ownNumber(), message, this.#baileys.extractMessageContent, this.#deleting
-      );
+      this.#ownStatus.onMessage(this.#statusAccount(), message, this.#baileys.extractMessageContent);
     } catch {
       // Story bookkeeping must never interrupt message processing.
     }
   };
 
+  /** A recipient's phone that reports back is reachable: repeat deletes it has missed. */
+  #onStatusReceipts = (updates) => {
+    try {
+      for (const who of this.#ownStatus.onReceipts(this.#statusAccount(), updates)) this.#healUsers.add(who);
+    } catch {
+      return;
+    }
+    if (!this.#healUsers.size || this.#healTimer) return;
+    this.#healTimer = setTimeout(() => {
+      this.#healTimer = undefined;
+      this.#healTask = this.#repeatMissedDeletes().catch(() => {});
+    }, zeiten.heal);
+    this.#healTimer.unref?.();
+  };
+
+  #repeatMissedDeletes = async () => {
+    const users = [...this.#healUsers];
+    this.#healUsers.clear();
+    const socket = this.#conn;
+    const konto = this.#statusAccount();
+    // Without receipts for deletes there is no telling which ones were missed.
+    if (this.#deleteAllTask || !this.#status.connected || !this.#ownStatus.knows(konto, "revoke")) return;
+    const posts = this.#ownStatus.stuck(konto, users);
+    if (!posts.length) return;
+    const done = await revokePosts({
+      socket, posts, konto, liste: this.#ownStatus, baileys: this.#baileys, describe: describeSendError,
+      getContacts: this.getContacts,
+      isCurrent: () => this.#conn === socket && this.#status.connected,
+    });
+    console.log(`[Info-Fix] Löschen wiederholt für ${done.size} Status, ein Handy hatte es verpasst.`);
+  };
+
   /** Delete every own story and report the result to Home Assistant. */
   #deleteAllStatuses = () => {
     if (!this.#deleteAllTask) {
-      const task = this.#runDeleteAll()
+      const task = this.#healTask.then(() => this.#runDeleteAll())
         .catch((error) => {
           console.warn(`[Info-Fix] Status nicht gelöscht: ${describeSendError(error)}`);
           return { gefunden: 0, geloescht: 0, offen: 0, fehler: true };
@@ -1437,25 +1487,19 @@ class WhatsappClient extends EventEmitter {
 
   #runDeleteAll = async () => {
     const socket = this.#conn;
-    const owner = this.#ownNumber();
-    const me = socket.authState?.creds?.me;
+    const konto = this.#statusAccount();
     // Add-on posts from before the list existed are only known to the older store.
     const older = this.#statusStore.ids("status@broadcast")
       .map((name) => ({ name, ...this.#statusStore.get("status@broadcast", name) }))
-      .filter(({ key }) => key?.id && [undefined, user(me?.id), user(me?.lid)].includes(user(key.participant)));
+      .filter(({ key }) => key?.id && (!key.participant || konto.own.has(user(key.participant))));
     for (const { key, statusJidList } of older) {
-      this.#ownStatus.add(owner, key.id, { audience: statusJidList });
+      this.#ownStatus.add(konto, key.id, { audience: statusJidList });
     }
-    const posts = this.#ownStatus.list(owner);
-    // The echo of an own delete must not drop a post that WhatsApp has not confirmed.
-    for (const { id } of posts) this.#deleting.add(id);
     return deleteAll({
-      socket, posts, baileys: this.#baileys, describe: describeSendError,
+      socket, konto, liste: this.#ownStatus, baileys: this.#baileys, describe: describeSendError,
       getContacts: this.getContacts,
       isCurrent: () => this.#conn === socket && this.#status.connected,
       onDeleted: (id) => {
-        this.#ownStatus.remove(owner, id);
-        this.#deleting.delete(id);
         for (const { name, key } of older) {
           // A newer post may have taken over the same name meanwhile.
           if (key.id === id && this.#statusStore.get("status@broadcast", name)?.key?.id === id) {
@@ -1500,6 +1544,11 @@ class WhatsappClient extends EventEmitter {
       statusJidList ? { broadcast: true, statusJidList } : undefined
     );
 
+  /** A deleted story stays listed until the recipients' phones confirm the delete. */
+  #noteRevoke = (jid, { key }, sent) => {
+    if (jid === "status@broadcast") this.#ownStatus.markRevoked(this.#statusAccount(), key?.id, sent?.key?.id);
+  };
+
   /** Save a post under its ID and delete the post that it replaces. */
   #rememberStatus = async (socket, jid, id, key, options) => {
     if (!id || !key) return;
@@ -1507,7 +1556,7 @@ class WhatsappClient extends EventEmitter {
       const previous = this.#statusStore.get(jid, id);
       this.#statusStore.set(jid, id, { key, statusJidList: options?.statusJidList });
       if (!previous) return;
-      await this.#revokeStatus(socket, jid, previous);
+      this.#noteRevoke(jid, previous, await this.#revokeStatus(socket, jid, previous));
       console.log(`[Info-Fix] Status ${id} ersetzt.`);
     } catch (error) {
       console.warn(`[Info-Fix] Voriger Status nicht gelöscht: ${describeSendError(error)}`);
@@ -1524,7 +1573,7 @@ class WhatsappClient extends EventEmitter {
     for (const id of ids) {
       const entry = this.#statusStore.get(jid, id);
       if (!entry) continue;
-      await this.#runUpstream("status delete", () => this.#revokeStatus(socket, jid, entry));
+      this.#noteRevoke(jid, entry, await this.#runUpstream("status delete", () => this.#revokeStatus(socket, jid, entry)));
       this.#statusStore.remove(jid, id);
       deleted.push(id);
     }

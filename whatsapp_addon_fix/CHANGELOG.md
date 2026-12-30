@@ -1,5 +1,18 @@
 # Änderungen
 
+## 3.5.1-info11
+
+- Behoben: Ein Status blieb bis zu 24 Stunden stehen, wenn das Handy eines
+  Empfängers beim Ersetzen oder Löschen gerade nicht erreichbar war. Das Add-on
+  hatte den Beitrag danach vergessen, auch `alle_status_loeschen` fand ihn nicht.
+- Ein gelöschter Beitrag bleibt jetzt in der Liste, bis die Handys der Empfänger
+  das Löschen bestätigt haben. Meldet sich ein Handy wieder, schickt das Add-on
+  den verpassten Löschbefehl von selbst noch einmal.
+- `alle_status_loeschen` wiederholt auch alle noch unbestätigten Löschungen und
+  meldet, ob die Handys der Empfänger bestätigt haben.
+- Ein gelöschter Beitrag wird einem Handy, das ihn erneut anfordert, nicht mehr
+  nachgeliefert.
+
 ## 3.5.1-info10
 
 - Neu: `alle_status_loeschen: true` löscht alle eigenen Status-Beiträge auf
